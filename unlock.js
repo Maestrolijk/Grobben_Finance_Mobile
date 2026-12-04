@@ -37,6 +37,42 @@ if (typeof document !== 'undefined') {
     console.info(`[GF unlock] ${stage}: ${((performance.now() - startTime) / 1000).toFixed(3)} s`);
   };
 
+  // Meet de volledige zichtbare wachttijd in hetzelfde document als de ontgrendeling.
+  // Bewust onafhankelijk van ShinyLive/webR en diens eigen performance.timeOrigin.
+  let mobileTimer = null;
+  function beginVisibleTimer() {
+    if (mobileTimer) mobileTimer.remove();
+    const started = performance.now();
+    const marks = [];
+    const mark = (label) => marks.push({ label, seconds: (performance.now() - started) / 1000 });
+    mobileTimer = document.createElement('div');
+    mobileTimer.id = 'gf-wallclock';
+    mobileTimer.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;max-width:min(94vw,420px);box-sizing:border-box;padding:9px 11px;background:#172d39;color:white;border:1px solid #91b9c9;border-radius:12px;box-shadow:0 3px 14px #0007;font:13px/1.45 system-ui,sans-serif;';
+    const label = document.createElement('div');
+    label.textContent = 'Vanaf Ontgrendelen: meting loopt';
+    const finish = document.createElement('button');
+    finish.type = 'button';
+    finish.textContent = 'Dashboard nu bruikbaar';
+    finish.style.cssText = 'display:block;margin-top:6px;padding:8px 10px;border:0;border-radius:7px;background:#d8f1f8;color:#112630;font:600 13px system-ui;cursor:pointer';
+    const result = document.createElement('pre');
+    result.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;margin:7px 0 0;font:12px/1.5 ui-monospace,monospace';
+    mobileTimer.append(label,finish,result);
+    document.body.appendChild(mobileTimer);
+    mobileTimer.gfMark = mark;
+    mobileTimer.gfFail = () => { mark('Ontgrendelen mislukt'); label.textContent='Meting gestopt (fout bij ontgrendelen)'; finish.disabled=true; };
+    finish.addEventListener('click', () => {
+      mark('Gebruiker: Dashboard bruikbaar');
+      const final = marks.at(-1).seconds;
+      label.textContent = `Echte wachttijd: ${final.toFixed(2)} seconden`;
+      const reportText = ['Grobben Finance Mobile — tijd vanaf Ontgrendelen', ...marks.map(m=>`${m.label}: ${m.seconds.toFixed(2)} s`)].join('\n');
+      result.textContent = reportText;
+      finish.textContent = 'Meting voltooid';
+      finish.disabled = true;
+      console.info('[GF wachttijd]\n' + reportText);
+    });
+    return mark;
+  }
+
   // Al tijdens het typen van het wachtwoord ophalen. Alleen VERSLEUTELDE data
   // en openbare app-code worden voorbereid; ontcijferen gebeurt pas na submit.
   let filesPromise;
@@ -73,6 +109,7 @@ if (typeof document !== 'undefined') {
   $('unlock').addEventListener('submit', async event => {
     event.preventDefault();
     const submittedAt = performance.now();
+    const mark = beginVisibleTimer();
     const password = $('password').value;
     $('password').value = '';
     $('submit').disabled = true;
@@ -83,6 +120,7 @@ if (typeof document !== 'undefined') {
 
       const [bytes, files] = await prepareFiles();
       report('Ophalen voltooid na Ontgrendelen', submittedAt);
+      mark('Bestanden opgehaald');
       if (!Array.isArray(files) || files.some(f => f.name === 'data/finance.rds')) {
         throw Error('Onveilige of ongeldige code-export.');
       }
@@ -101,10 +139,12 @@ if (typeof document !== 'undefined') {
         throw Error('Onjuist wachtwoord of beschadigd gegevensbestand.');
       }
       report('Ontsleuteling', decryptStarted);
+      mark('Ontsleuteling voltooid');
 
       $('status').textContent = 'Grobben Finance starten…';
       const { runApp } = await modulePromise;
       report('ShinyLive-module beschikbaar', moduleStarted);
+      mark('ShinyLive-module geladen');
 
       // De app-files worden per start nieuw geleverd. Voeg het snapshot toe
       // zonder de vooraf opgehaalde app.json-array te veranderen.
@@ -117,12 +157,14 @@ if (typeof document !== 'undefined') {
       $('gate').hidden = true;
       $('lock').hidden = false;
       report('ShinyLive gestart na Ontgrendelen', submittedAt);
+      mark('ShinyLive start aangeroepen');
       // Let op: dit meet het AANROEPEN van runApp, niet het gereedkomen
       // van webR of het Dashboard. De bestaande Dashboarddiagnose meet die fase.
     } catch (error) {
       $('status').textContent = error.message;
       $('submit').disabled = false;
       $('password').focus();
+      mobileTimer?.gfFail?.();
       console.warn('[GF unlock] Ontgrendelen mislukt:', error.message);
     }
   });
