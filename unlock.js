@@ -8,9 +8,18 @@ export async function decryptSnapshot(bytes, password) {
   return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(24,36),additionalData:header,tagLength:128},key,bytes.subarray(36)));
 }
 async function getFile(name, type) {
-  const response = await fetch('./'+name,{cache:'no-store',credentials:'same-origin'});
-  if (!response.ok) throw Error('Bestand niet beschikbaar: '+name);
-  return type==='json' ? response.json() : new Uint8Array(await response.arrayBuffer());
+  const url = new URL('./' + name, window.location.href);
+  // Vraag bij iedere ontgrendeling de actuele versleutelde snapshot op.
+  // De parameter voorkomt hergebruik van een oudere versie door URL-caches.
+  if (name === 'finance.enc') {
+    url.searchParams.set('v', Date.now().toString());
+  }
+  const response = await fetch(url.toString(), {
+    cache: 'no-store',
+    credentials: 'same-origin'
+  });
+  if (!response.ok) throw Error('Bestand niet beschikbaar: ' + name);
+  return type === 'json' ? response.json() : new Uint8Array(await response.arrayBuffer());
 }
 if (typeof document !== 'undefined') {
   $('unlock').addEventListener('submit', async event => {
